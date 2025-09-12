@@ -1,4 +1,4 @@
-const CACHE = 'suika-v4';
+const CACHE = 'suika-v5';
 const BASE = self.registration.scope;
 function url(p){ return new URL(p, BASE).toString(); }
 const ASSETS = [ '', 'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png' ].map(url);

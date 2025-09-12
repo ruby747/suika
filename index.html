@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>수박게임 — Suika (Mobile Fix v2)</title>
+  <title>수박게임 — Suika (Mobile Fix v3)</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#0ea5e9" />
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -26,7 +26,7 @@
 </head>
 <body>
   <div class="wrap">
-    <div class="title">수박게임 — Suika (Mobile Fix v2)</div>
+    <div class="title">수박게임 — Suika (Mobile Fix v3)</div>
     <div class="card"><canvas id="game" width="480" height="720"></canvas></div>
     <div class="row">
       <button id="btnReset" class="btn primary">새 게임 (R)</button>
@@ -58,7 +58,7 @@
   const SMALL_POOL_MAX = 5;
 
   const clamp = (x,a,b)=> Math.max(a, Math.min(b,x));
-  const spawnY = (lv)=> TOP_LIMIT + FRUITS[lv].r + 8;
+  const spawnY = (lv)=> TOP_LIMIT + FRUITS[lv].r + 12; // 라인 여유 +12
   let _id = 0; const uid = ()=> _id++;
   const randInt = (a,b)=> Math.floor(Math.random()*(b-a+1))+a;
 
@@ -86,7 +86,7 @@
   function gateClear(x, lvl){
     const r = FRUITS[lvl].r;
     const y = spawnY(lvl);
-    const minGap = 2; // 여유
+    const minGap = 6; // 여유 확대
     for (const o of fruits){
       const rr = FRUITS[o.level].r;
       const dx = o.x - x, dy = o.y - y;
@@ -101,24 +101,21 @@
       queuedDrop = {x, lvl};
       return;
     }
-    // 실제 드랍
     const r = FRUITS[lvl].r;
-    const fruit = { id: uid(), level: lvl, x: clamp(x, r+WALL, W - r - WALL), y: spawnY(lvl), vx:0, vy:0 };
+    const fruit = { id: uid(), level: lvl, x: clamp(x, r+WALL, W - r - WALL), y: spawnY(lvl), vx:0, vy:0, overT:0 };
     fruits.push(fruit);
     lastDropId = fruit.id;
     spawnLock = true;
-    // 다음 홀딩
     holding = { level: nextLv, x: clamp(x, FRUITS[nextLv].r+WALL, W - FRUITS[nextLv].r - WALL) };
     nextLv = randInt(0, SMALL_POOL_MAX);
   }
 
-  // ===== 입력 =====
-  function updateFromXY(pageX){
+  // ===== 입력 (DPR-safe 좌표) =====
+  function xFromClientX(clientX){
     const rect = cvs.getBoundingClientRect();
-    const x = (pageX - rect.left) * (cvs.width/rect.width);
-    const r = FRUITS[holding.level].r;
-    holding.x = clamp(x, r+WALL, W - r - WALL);
-    return holding.x;
+    const xCss = clientX - rect.left;      // CSS px
+    const x = xCss / rect.width * W;       // 논리 좌표
+    return clamp(x, FRUITS[holding.level].r+WALL, W - FRUITS[holding.level].r - WALL);
   }
 
   window.addEventListener('keydown', e => {
@@ -130,24 +127,23 @@
   if (USE_POINTER){
     cvs.addEventListener('pointerdown', e => {
       try{ cvs.setPointerCapture(e.pointerId); }catch(_){}
-      updateFromXY(e.clientX);
+      holding.x = xFromClientX(e.clientX);
     }, {passive:false});
     cvs.addEventListener('pointermove', e => {
       if (e.pointerType==='touch' && e.pressure===0) return;
-      updateFromXY(e.clientX);
+      holding.x = xFromClientX(e.clientX);
     }, {passive:false});
     cvs.addEventListener('pointerup', e => {
-      const x = updateFromXY(e.clientX);
-      requestDrop(x, holding.level);
+      holding.x = xFromClientX(e.clientX);
+      requestDrop(holding.x, holding.level);
       try{ cvs.releasePointerCapture(e.pointerId); }catch(_){}
     });
   } else {
-    // Touch fallback (older iOS)
-    function tmove(e){ const t=e.touches[0]; if(!t) return; const x=updateFromXY(t.clientX); e.preventDefault(); }
+    function tmove(e){ const t=e.touches[0]; if(!t) return; holding.x = xFromClientX(t.clientX); e.preventDefault(); }
     cvs.addEventListener('touchstart', tmove, {passive:false});
     cvs.addEventListener('touchmove', tmove, {passive:false});
-    cvs.addEventListener('touchend', (e)=>{ const t=e.changedTouches[0]; const x = t ? updateFromXY(t.clientX):holding.x; requestDrop(x, holding.level); }, {passive:true});
-    cvs.addEventListener('click', e => { const x=updateFromXY(e.clientX); requestDrop(x, holding.level); });
+    cvs.addEventListener('touchend', (e)=>{ const t=e.changedTouches[0]; const x = t ? xFromClientX(t.clientX) : holding.x; requestDrop(x, holding.level); }, {passive:true});
+    cvs.addEventListener('click', e => { holding.x = xFromClientX(e.clientX); requestDrop(holding.x, holding.level); });
   }
 
   document.getElementById('btnReset').onclick = reset;
@@ -175,7 +171,6 @@
   function step(){
     if (gameOver) return;
     const G = 1800, REST = 0.35, FRICTION = 0.995;
-    // 이동/경계
     for (const o of fruits){
       o.vy += G*DT; o.x += o.vx*DT; o.y += o.vy*DT;
       o.vx *= FRICTION; o.vy *= FRICTION;
@@ -185,19 +180,18 @@
       if (o.y + r > H - WALL){ o.y = H - WALL - r; o.vy = -Math.abs(o.vy)*REST; if (Math.abs(o.vy) < 20) o.vy = 0; }
       if (o.touchId === undefined){ o.touchId=null; o.touchT=0; } o._touched=false;
     }
-    // 스폰 락 해제 조건: 마지막 드랍 과일이 안전 구역 아래로 내려감
+
+    // 스폰 락 해제: 마지막 드랍 과일이 충분히 내려가면
     if (spawnLock && lastDropId!=null){
       for (const o of fruits){
         if (o.id===lastDropId){
           const r = FRUITS[o.level].r;
-          if (o.y - r > TOP_LIMIT + 6) { // 라인 아래로 충분히
-            spawnLock = false; lastDropId = null;
-          }
+          if (o.y - r > TOP_LIMIT + 8) { spawnLock = false; lastDropId = null; }
           break;
         }
       }
     }
-    // 큐 처리: 락이 없고 게이트가 비었으면 자동 드랍
+    // 큐 처리
     if (!spawnLock && queuedDrop){
       if (gateClear(queuedDrop.x, queuedDrop.lvl)){
         const x = queuedDrop.x, lvl = queuedDrop.lvl;
@@ -206,7 +200,7 @@
       }
     }
 
-    // 충돌 + 합체(기존 로직)
+    // 충돌 + 합체(기존 로직 유지)
     for (let i=0;i<fruits.length;i++){
       for (let j=i+1;j<fruits.length;j++){
         const a=fruits[i], b=fruits[j];
@@ -220,7 +214,7 @@
             a.touchId = (a.touchId===b.id) ? a.touchId : b.id;
             b.touchId = (b.touchId===a.id) ? b.touchId : a.id;
             a.touchT = (a.touchId===b.id) ? (a.touchT + DT) : 0;
-            b.touchT = (b.touchId===a.id) ? (b.touchT + DT) : 0;
+            b.touchT = (b.touchId===a.id) ? (b.touchId + DT) : 0;
           }
           if(a.level===b.level && a.level<FRUITS.length-1){
             const relv=Math.hypot(b.vx-a.vx,b.vy-a.vy);
@@ -232,7 +226,7 @@
               const lvl=a.level+1;
               const nxp=(a.x+b.x)/2, nyp=(a.y+b.y)/2;
               fruits.splice(j,1); fruits.splice(i,1);
-              fruits.push({ id: uid(), level: lvl, x:nxp, y:nyp, vx:0, vy:-200, touchId:null, touchT:0 });
+              fruits.push({ id: uid(), level: lvl, x:nxp, y:nyp, vx:0, vy:-200, touchId:null, touchT:0, overT:0 });
               score += FRUITS[lvl].score;
               if (score>best){ best=score; localStorage.setItem('suika.best', String(best)); }
               return;
@@ -249,13 +243,15 @@
     }
     for (const o of fruits){ if (!o._touched) { o.touchId=null; o.touchT=0; } delete o._touched; }
 
-    // 게임오버
+    // 라인 돌파 그레이스 타임: 순간 튕김 방지
     let over=false;
     for (const o of fruits){
       const r=FRUITS[o.level].r;
       const head=o.y-r;
-      if (head < TOP_LIMIT-10){ over=true; break; }
-      if (head < TOP_LIMIT && Math.abs(o.vy)<60){ over=true; break; }
+      if (head < TOP_LIMIT){ o.overT = (o.overT||0) + DT; }
+      else { o.overT = 0; }
+      if (head < TOP_LIMIT-10){ o.overT += DT; } // 더 위면 가중치
+      if (o.overT > 0.35){ over=true; break; }   // 0.35초 지속되면 게임오버
     }
     if (over && !gameOver){ gameOver=true; running=false; }
   }
