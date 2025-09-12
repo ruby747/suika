@@ -10,18 +10,39 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="apple-touch-icon" href="icons/icon-192.png" />
   <style>
-    :root { --bg:#f8fafc; --card:#ffffff; --ink:#0f172a; --muted:#64748b; }
+    :root {
+      --bg:#f8fafc; --card:#ffffff; --ink:#0f172a; --muted:#64748b;
+      --primary:#111827; --primary-ink:#ffffff; --soft:#eef2f7;
+    }
+    * { box-sizing: border-box; }
     html,body { height:100%; }
-    body { margin:0; background:var(--bg); font-family: system-ui,-apple-system,Segoe UI,Roboto,Noto Sans KR,sans-serif; color:var(--ink); overflow-x:hidden; }
-    .wrap { min-height:100%; display:flex; flex-direction:column; align-items:center; gap:12px; padding:16px; }
-    .card { background:var(--card); box-shadow: 0 10px 24px rgba(0,0,0,0.08); border-radius:16px; padding:12px; width:min(480px, calc(100vw - 32px)); }
-    .row { display:flex; gap:8px; align-items:center; justify-content:center; }
-    .btn { border:0; border-radius:14px; padding:10px 14px; font-weight:600; cursor:pointer; }
-    .btn.primary { background:#111827; color:#fff; }
-    .btn.ghost { background:#eef2f7; color:#111827; }
-    canvas { display:block; border-radius:12px; width:100%; height:auto; touch-action:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+    body {
+      margin:0; background:var(--bg);
+      font-family: system-ui,-apple-system,Segoe UI,Roboto,Noto Sans KR,Apple SD Gothic Neo,Malgun Gothic,sans-serif;
+      color:var(--ink); overflow-x:hidden;
+      line-height:1.4; letter-spacing:-0.2px;
+      -webkit-font-smoothing:antialiased; text-rendering:optimizeLegibility;
+      -webkit-text-size-adjust:100%;
+      user-select:none;
+    }
+    .wrap { min-height:100%; display:flex; flex-direction:column; align-items:center; gap:14px; padding:18px; }
+    .card { background:var(--card); box-shadow: 0 12px 28px rgba(2,6,23,0.10); border-radius:18px; padding:12px; width:min(480px, calc(100vw - 32px)); }
+    .row { display:flex; gap:10px; align-items:center; justify-content:center; }
+    .btn { border:0; border-radius:14px; padding:12px 16px; font-weight:700; font-size:15px; line-height:1.2; cursor:pointer; transition: transform .06s ease, box-shadow .2s ease, background-color .2s ease; }
+    .btn:focus-visible { outline: 2px solid #38bdf8; outline-offset:3px; }
+    .btn:active { transform: translateY(1px); }
+    .btn.primary { background:var(--primary); color:var(--primary-ink); box-shadow: 0 4px 10px rgba(17,24,39,0.25); }
+    .btn.primary:hover { filter: brightness(1.04); }
+    .btn.ghost { background:var(--soft); color:var(--primary); }
+    canvas { display:block; border-radius:14px; width:100%; height:auto; touch-action:none; -webkit-user-select:none; -webkit-touch-callout:none; background:linear-gradient(180deg,#f8fafc 0%, #eef2f7 100%); }
     .muted { color:var(--muted); font-size:12px; }
-    .title { font-weight:800; font-size:20px; margin:8px 0 4px 0; text-align:center; }
+    .title { font-weight:900; font-size:24px; margin:6px 0 2px 0; text-align:center; letter-spacing:-0.3px; }
+
+    @media (prefers-color-scheme: dark){
+      :root { --bg:#0b1220; --card:#0f172a; --ink:#e5e7eb; --muted:#94a3b8; --soft:#0b1626; --primary:#e2e8f0; --primary-ink:#0b1220; }
+      .card { box-shadow: 0 12px 28px rgba(0,0,0,0.35); }
+      canvas { background:linear-gradient(180deg,#0b1220 0%, #111827 100%); }
+    }
   </style>
 </head>
 <body>
@@ -255,35 +276,94 @@
 
   function draw(){
     ctx.clearRect(0,0,W,H);
-    ctx.fillStyle = '#f8fafc'; ctx.fillRect(0,0,W,H);
+    // 배경 패널
+    ctx.fillStyle = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#f8fafc';
+    ctx.fillRect(0,0,W,H);
     ctx.fillStyle = '#e2e8f0'; ctx.fillRect(0,0,WALL,H); ctx.fillRect(W-WALL,0,WALL,H); ctx.fillRect(0,H-WALL,W,WALL);
     ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(WALL, TOP_LIMIT); ctx.lineTo(W-WALL, TOP_LIMIT); ctx.stroke();
     for (const o of fruits){ const f=FRUITS[o.level]; circleFruit(o.x,o.y,f.r,f.color,f.name); }
     if(!gameOver){ const f=FRUITS[holding.level]; circleGhost(holding.x, spawnY(holding.level), f.r, f.color); drawNext(nextLv); }
-    ctx.fillStyle='#0f172a'; ctx.font='bold 18px system-ui,-apple-system,Segoe UI'; ctx.fillText('점수 '+score, 16, 28);
-    ctx.fillStyle='#64748b'; ctx.fillText('최고 '+best, 16, 50);
+
+    // 점수 패널
+    drawScorePanel(12, 10, 156, 58);
     if (gameOver){
       ctx.fillStyle='rgba(0,0,0,0.55)'; ctx.fillRect(0,0,W,H);
-      ctx.fillStyle='#fff'; ctx.font='bold 36px system-ui,-apple-system,Segoe UI'; ctx.fillText('GAME OVER', W/2-110, H/2-10);
-      ctx.font='16px system-ui,-apple-system,Segoe UI'; ctx.fillText('새 게임: R / 버튼, 드랍: 탭, 이동: ← →', W/2-160, H/2+20);
+      ctx.fillStyle='#fff'; ctx.font='bold 36px system-ui,-apple-system,Segoe UI,Noto Sans KR,Apple SD Gothic Neo,Malgun Gothic,sans-serif'; ctx.fillText('GAME OVER', W/2-110, H/2-10);
+      ctx.font='16px system-ui,-apple-system,Segoe UI,Noto Sans KR,Apple SD Gothic Neo,Malgun Gothic,sans-serif'; ctx.fillText('새 게임: R / 버튼, 드랍: 탭, 이동: ← →', W/2-160, H/2+20);
     }
   }
 
   function circleFruit(x,y,r,color,label){
-    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=color; ctx.fill();
-    ctx.lineWidth=3; ctx.strokeStyle='rgba(0,0,0,0.15)'; ctx.stroke();
-    ctx.fillStyle='#0f172a'; ctx.font=Math.max(10, r*0.45)+'px system-ui,-apple-system,Segoe UI';
-    ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(label, x, y);
+    // 본체
+    ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fillStyle=color; ctx.fill();
+    // 가장자리 그라데이션 느낌의 테두리
+    ctx.lineWidth=3; ctx.strokeStyle='rgba(0,0,0,0.12)'; ctx.stroke();
+    // 광택 하이라이트
+    const hx = x - r*0.35, hy = y - r*0.35, hr = r*0.55;
+    const grad = ctx.createRadialGradient(hx,hy,hr*0.1, hx,hy,hr);
+    grad.addColorStop(0,'rgba(255,255,255,0.55)');
+    grad.addColorStop(1,'rgba(255,255,255,0.0)');
+    ctx.fillStyle = grad; ctx.beginPath(); ctx.arc(hx,hy,hr,0,Math.PI*2); ctx.fill();
+    // 과일 무늬(수박/멜론)
+    if (label==='수박' || label==='멜론'){
+      const stripes = label==='수박' ? 8 : 6;
+      ctx.save();
+      ctx.globalAlpha = 0.14;
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 6;
+      for (let i=0;i<stripes;i++){
+        const t = (i/(stripes-1))*Math.PI;
+        const sx = x + Math.cos(t)*r*0.9;
+        const sy = y + Math.sin(t)*r*0.9;
+        ctx.beginPath();
+        ctx.arc(sx,sy,r*1.2,Math.PI*0.8,Math.PI*1.2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+    // 라벨 텍스트(가독성 향상)
+    ctx.textAlign='center'; ctx.textBaseline='middle';
+    ctx.font = 'bold '+ Math.max(10, Math.round(r*0.42)) + 'px system-ui,-apple-system,Segoe UI,Noto Sans KR,Apple SD Gothic Neo,Malgun Gothic,sans-serif';
+    ctx.fillStyle='rgba(255,255,255,0.85)';
+    ctx.strokeStyle='rgba(0,0,0,0.25)'; ctx.lineWidth=2; ctx.strokeText(label, x, y+0.5);
+    ctx.fillText(label, x, y);
   }
   function circleGhost(x,y,r,color){
     ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle='rgba(0,0,0,0.05)'; ctx.fill();
     ctx.setLineDash([6,6]); ctx.strokeStyle=color; ctx.lineWidth=2; ctx.stroke(); ctx.setLineDash([]);
   }
   function drawNext(lv){
-    const f=FRUITS[lv]; const x=W-100, y=34;
-    ctx.fillStyle='#334155'; ctx.font='12px system-ui,-apple-system,Segoe UI';
-    ctx.fillText('다음 과일', x-24, 16);
-    circleFruit(x, y+6, Math.max(10, f.r*0.75), f.color, f.name);
+    const f=FRUITS[lv];
+    const panelW = 120, panelH = 64;
+    const px = W - panelW - 12, py = 10;
+    roundedPanel(px, py, panelW, panelH, 10, 'rgba(255,255,255,0.8)','rgba(2,6,23,0.06)');
+    ctx.fillStyle='#334155'; ctx.font='600 12px system-ui,-apple-system,Segoe UI,Noto Sans KR,Apple SD Gothic Neo,Malgun Gothic,sans-serif'; ctx.textAlign='left'; ctx.textBaseline='top';
+    ctx.fillText('다음 과일', px+12, py+10);
+    circleFruit(px+panelW/2+8, py+panelH/2+6, Math.max(10, f.r*0.55), f.color, f.name);
+  }
+
+  function roundedPanel(x,y,w,h,r,fill,shadow){
+    ctx.save();
+    ctx.fillStyle = shadow; ctx.beginPath(); roundRectPath(x+2,y+3,w,h,r); ctx.fill();
+    ctx.fillStyle = fill; ctx.beginPath(); roundRectPath(x,y,w,h,r); ctx.fill();
+    ctx.restore();
+  }
+  function drawScorePanel(x,y,w,h){
+    roundedPanel(x,y,w,h,10,'rgba(255,255,255,0.85)','rgba(2,6,23,0.06)');
+    ctx.fillStyle='#0f172a'; ctx.font='bold 18px system-ui,-apple-system,Segoe UI,Noto Sans KR,Apple SD Gothic Neo,Malgun Gothic,sans-serif'; ctx.textAlign='left'; ctx.textBaseline='top';
+    ctx.fillText('점수 '+score, x+12, y+10);
+    ctx.fillStyle='#64748b'; ctx.font='600 12px system-ui,-apple-system,Segoe UI,Noto Sans KR,Apple SD Gothic Neo,Malgun Gothic,sans-serif';
+    ctx.fillText('최고 '+best, x+12, y+34);
+  }
+  function roundRectPath(x,y,w,h,r){
+    const rr = Math.min(r, w/2, h/2);
+    ctx.moveTo(x+rr,y);
+    ctx.arcTo(x+w,y,x+w,y+h,rr);
+    ctx.arcTo(x+w,y+h,x,y+h,rr);
+    ctx.arcTo(x,y+h,x,y,rr);
+    ctx.arcTo(x,y,x+w,y,rr);
+    ctx.closePath();
   }
 
   if ('serviceWorker' in navigator){ window.addEventListener('load', ()=> { navigator.serviceWorker.register('sw.js').catch(()=>{}); setTimeout(fitCanvasCss, 100); }); }
