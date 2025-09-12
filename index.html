@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>수박게임 — Suika (Mobile Fix v3)</title>
+  <title>수박게임 — Suika (Mobile Fix v4)</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#0ea5e9" />
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,21 +12,21 @@
   <style>
     :root { --bg:#f8fafc; --card:#ffffff; --ink:#0f172a; --muted:#64748b; }
     html,body { height:100%; }
-    body { margin:0; background:var(--bg); font-family: system-ui,-apple-system,Segoe UI,Roboto,Noto Sans KR,sans-serif; color:var(--ink); }
+    body { margin:0; background:var(--bg); font-family: system-ui,-apple-system,Segoe UI,Roboto,Noto Sans KR,sans-serif; color:var(--ink); overflow-x:hidden; }
     .wrap { min-height:100%; display:flex; flex-direction:column; align-items:center; gap:12px; padding:16px; }
-    .card { background:var(--card); box-shadow: 0 10px 24px rgba(0,0,0,0.08); border-radius:16px; padding:12px; }
+    .card { background:var(--card); box-shadow: 0 10px 24px rgba(0,0,0,0.08); border-radius:16px; padding:12px; width:min(480px, calc(100vw - 32px)); }
     .row { display:flex; gap:8px; align-items:center; justify-content:center; }
     .btn { border:0; border-radius:14px; padding:10px 14px; font-weight:600; cursor:pointer; }
     .btn.primary { background:#111827; color:#fff; }
     .btn.ghost { background:#eef2f7; color:#111827; }
-    canvas { display:block; border-radius:12px; touch-action:none; -webkit-user-select:none; -webkit-touch-callout:none; }
+    canvas { display:block; border-radius:12px; width:100%; height:auto; touch-action:none; -webkit-user-select:none; -webkit-touch-callout:none; }
     .muted { color:var(--muted); font-size:12px; }
     .title { font-weight:800; font-size:20px; margin:8px 0 4px 0; text-align:center; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <div class="title">수박게임 — Suika (Mobile Fix v3)</div>
+    <div class="title">수박게임 — Suika (Mobile Fix v4)</div>
     <div class="card"><canvas id="game" width="480" height="720"></canvas></div>
     <div class="row">
       <button id="btnReset" class="btn primary">새 게임 (R)</button>
@@ -42,19 +42,10 @@
   const DT = 1/60;
   const WALL = 10;
   const USE_POINTER = ('PointerEvent' in window);
+  const SCALE = 1.1; // 난이도 ↑ 과일 1.1배
 
-  const FRUITS = [
-    { name: "체리", r: 20, color: "#ff4d6d", score: 5 },
-    { name: "딸기", r: 25, color: "#ff6b6b", score: 8 },
-    { name: "포도", r: 30, color: "#845ef7", score: 12 },
-    { name: "감",   r: 38, color: "#ffa94d", score: 16 },
-    { name: "한라봉", r: 46, color: "#ff922b", score: 20 },
-    { name: "배",   r: 57, color: "#ffd43b", score: 30 },
-    { name: "복숭아", r: 73, color: "#ff8787", score: 45 },
-    { name: "파인", r: 92, color: "#ffd43b", score: 70 },
-    { name: "멜론", r: 116, color: "#69db7c", score: 110 },
-    { name: "수박", r: 149, color: "#2f9e44", score: 180 },
-  ];
+  const BASE_R = [20,25,30,38,46,57,73,92,116,149];
+  const FRUITS = BASE_R.map((r,i)=> ({ name: ['체리','딸기','포도','감','한라봉','배','복숭아','파인','멜론','수박'][i], r: Math.round(r*SCALE), color: ['#ff4d6d','#ff6b6b','#845ef7','#ffa94d','#ff922b','#ffd43b','#ff8787','#ffd43b','#69db7c','#2f9e44'][i], score: [5,8,12,16,20,30,45,70,110,180][i] }));
   const SMALL_POOL_MAX = 5;
 
   const clamp = (x,a,b)=> Math.max(a, Math.min(b,x));
@@ -66,8 +57,17 @@
   const cvs = document.getElementById('game');
   const ctx = cvs.getContext('2d');
   const dpr = window.devicePixelRatio || 1;
-  cvs.width = W*dpr; cvs.height = H*dpr; cvs.style.width = W+'px'; cvs.style.height = H+'px';
-  ctx.setTransform(dpr,0,0,dpr,0,0);
+  // 내부 해상도(DPR) 세팅 (논리 W,H 유지)
+  cvs.width = W*dpr; cvs.height = H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
+
+  // CSS 크기: 카드가 width를 강제하므로 캔버스는 width:100%; height:auto
+  function fitCanvasCss(){
+    // 카드는 이미 width:min(480px, 100vw-32px)라서, 여기선 높이만 비율 보정
+    const rect = cvs.getBoundingClientRect();
+    const targetH = rect.width * (H/W);
+    cvs.style.height = targetH + 'px';
+  }
+  window.addEventListener('resize', fitCanvasCss); fitCanvasCss();
 
   let running = true;
   let score = 0;
@@ -78,7 +78,7 @@
   let nextLv = randInt(0, SMALL_POOL_MAX);
   const keys = {};
 
-  // 스폰 제어(중복/겹침 방지)
+  // 스폰 제어
   let spawnLock = false;
   let lastDropId = null;
   let queuedDrop = null; // {x, lvl}
@@ -86,7 +86,7 @@
   function gateClear(x, lvl){
     const r = FRUITS[lvl].r;
     const y = spawnY(lvl);
-    const minGap = 6; // 여유 확대
+    const minGap = 6;
     for (const o of fruits){
       const rr = FRUITS[o.level].r;
       const dx = o.x - x, dy = o.y - y;
@@ -113,8 +113,8 @@
   // ===== 입력 (DPR-safe 좌표) =====
   function xFromClientX(clientX){
     const rect = cvs.getBoundingClientRect();
-    const xCss = clientX - rect.left;      // CSS px
-    const x = xCss / rect.width * W;       // 논리 좌표
+    const xCss = clientX - rect.left;
+    const x = xCss / rect.width * W; // CSS→논리
     return clamp(x, FRUITS[holding.level].r+WALL, W - FRUITS[holding.level].r - WALL);
   }
 
@@ -181,7 +181,6 @@
       if (o.touchId === undefined){ o.touchId=null; o.touchT=0; } o._touched=false;
     }
 
-    // 스폰 락 해제: 마지막 드랍 과일이 충분히 내려가면
     if (spawnLock && lastDropId!=null){
       for (const o of fruits){
         if (o.id===lastDropId){
@@ -191,7 +190,6 @@
         }
       }
     }
-    // 큐 처리
     if (!spawnLock && queuedDrop){
       if (gateClear(queuedDrop.x, queuedDrop.lvl)){
         const x = queuedDrop.x, lvl = queuedDrop.lvl;
@@ -200,7 +198,7 @@
       }
     }
 
-    // 충돌 + 합체(기존 로직 유지)
+    // 충돌 + 합체(기존 로직 요약)
     for (let i=0;i<fruits.length;i++){
       for (let j=i+1;j<fruits.length;j++){
         const a=fruits[i], b=fruits[j];
@@ -214,7 +212,7 @@
             a.touchId = (a.touchId===b.id) ? a.touchId : b.id;
             b.touchId = (b.touchId===a.id) ? b.touchId : a.id;
             a.touchT = (a.touchId===b.id) ? (a.touchT + DT) : 0;
-            b.touchT = (b.touchId===a.id) ? (b.touchId + DT) : 0;
+            b.touchT = (b.touchId===a.id) ? (b.touchT + DT) : 0;
           }
           if(a.level===b.level && a.level<FRUITS.length-1){
             const relv=Math.hypot(b.vx-a.vx,b.vy-a.vy);
@@ -243,15 +241,14 @@
     }
     for (const o of fruits){ if (!o._touched) { o.touchId=null; o.touchT=0; } delete o._touched; }
 
-    // 라인 돌파 그레이스 타임: 순간 튕김 방지
+    // 라인 그레이스 타임
     let over=false;
     for (const o of fruits){
       const r=FRUITS[o.level].r;
       const head=o.y-r;
-      if (head < TOP_LIMIT){ o.overT = (o.overT||0) + DT; }
-      else { o.overT = 0; }
-      if (head < TOP_LIMIT-10){ o.overT += DT; } // 더 위면 가중치
-      if (o.overT > 0.35){ over=true; break; }   // 0.35초 지속되면 게임오버
+      if (head < TOP_LIMIT){ o.overT = (o.overT||0) + DT; } else { o.overT = 0; }
+      if (head < TOP_LIMIT-10){ o.overT += DT; }
+      if (o.overT > 0.35){ over=true; break; }
     }
     if (over && !gameOver){ gameOver=true; running=false; }
   }
@@ -289,7 +286,7 @@
     circleFruit(x, y+6, Math.max(10, f.r*0.75), f.color, f.name);
   }
 
-  if ('serviceWorker' in navigator){ window.addEventListener('load', ()=> navigator.serviceWorker.register('sw.js').catch(()=>{})); }
+  if ('serviceWorker' in navigator){ window.addEventListener('load', ()=> { navigator.serviceWorker.register('sw.js').catch(()=>{}); setTimeout(fitCanvasCss, 100); }); }
   </script>
 </body>
 </html>
