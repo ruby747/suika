@@ -68,6 +68,7 @@
   const BASE_R = [20,25,30,38,46,57,73,92,116,149];
   const FRUITS = BASE_R.map((r,i)=> ({ name: ['체리','딸기','포도','감','한라봉','배','복숭아','파인','멜론','수박'][i], r: Math.round(r*SCALE), color: ['#ff4d6d','#ff6b6b','#845ef7','#ffa94d','#ff922b','#ffd43b','#ff8787','#ffd43b','#69db7c','#2f9e44'][i], score: [5,8,12,16,20,30,45,70,110,180][i] }));
   const SMALL_POOL_MAX = 5;
+  const COLLISION_ITER = 2; // 겹침 방지를 위한 충돌 보정 반복 횟수
 
   const clamp = (x,a,b)=> Math.max(a, Math.min(b,x));
   const spawnY = (lv)=> TOP_LIMIT + FRUITS[lv].r + 12; // 라인 여유 +12
@@ -107,11 +108,11 @@
   function gateClear(x, lvl){
     const r = FRUITS[lvl].r;
     const y = spawnY(lvl);
-    const minGap = 6;
     for (const o of fruits){
       const rr = FRUITS[o.level].r;
+      const gap = Math.max(6, Math.round(0.08*(r+rr))); // 큰 과일일수록 스폰 간격 확장
       const dx = o.x - x, dy = o.y - y;
-      if (dx*dx + dy*dy < (r+rr+minGap)*(r+rr+minGap)) return false;
+      if (dx*dx + dy*dy < (r+rr+gap)*(r+rr+gap)) return false;
     }
     return true;
   }
@@ -236,52 +237,56 @@
       }
     }
 
-    // 충돌 + 합체(기존 로직 요약)
-    for (let i=0;i<fruits.length;i++){
-      for (let j=i+1;j<fruits.length;j++){
-        const a=fruits[i], b=fruits[j];
-        const ra=FRUITS[a.level].r, rb=FRUITS[b.level].r;
-        const dx=b.x-a.x, dy=b.y-a.y;
-        const dist=Math.hypot(dx,dy);
-        const min=ra+rb;
-        if(dist>0 && dist<min*1.02){
-          if(a.level===b.level){
-            a._touched = true; b._touched = true;
-            a.touchId = (a.touchId===b.id) ? a.touchId : b.id;
-            b.touchId = (b.touchId===a.id) ? b.touchId : a.id;
-            a.touchT = (a.touchId===b.id) ? (a.touchT + DT) : 0;
-            b.touchT = (b.touchId===a.id) ? (b.touchT + DT) : 0;
-          }
-          if(a.level===b.level && a.level<FRUITS.length-1){
-            const relv=Math.hypot(b.vx-a.vx,b.vy-a.vy);
-            const penetration=(min-dist)/Math.max(min,1);
-            const nx=dx/(dist||1), ny=dy/(dist||1);
-            const closing=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
-            const slowBoth = (Math.hypot(a.vx,a.vy)+Math.hypot(b.vx,b.vy)) < 40;
-            if( penetration>0.08 || (dist<min*0.94 && relv<420) || (closing<-120 && dist<min*0.97) || (slowBoth && dist<min*0.995) || ((a.touchId===b.id && a.touchT>0.12) || (b.touchId===a.id && b.touchT>0.12)) ){
-              const lvl=a.level+1;
-              const nxp=(a.x+b.x)/2, nyp=(a.y+b.y)/2;
-              fruits.splice(j,1); fruits.splice(i,1);
-              fruits.push({ id: uid(), level: lvl, x:nxp, y:nyp, vx:0, vy:-120, touchId:null, touchT:0, overT:0 });
-              score += FRUITS[lvl].score;
-              if (score>best){ best=score; localStorage.setItem('suika.best', String(best)); }
-              return;
+    // 충돌 + 합체 (겹침 완화를 위해 소규모 반복)
+    for (let iter=0; iter<COLLISION_ITER; iter++){
+      for (let i=0;i<fruits.length;i++){
+        for (let j=i+1;j<fruits.length;j++){
+          const a=fruits[i], b=fruits[j];
+          const ra=FRUITS[a.level].r, rb=FRUITS[b.level].r;
+          const dx=b.x-a.x, dy=b.y-a.y;
+          const dist=Math.hypot(dx,dy);
+          const min=ra+rb;
+          if(dist>0 && dist<min*1.02){
+            if(iter===0){
+              if(a.level===b.level){
+                a._touched = true; b._touched = true;
+                a.touchId = (a.touchId===b.id) ? a.touchId : b.id;
+                b.touchId = (b.touchId===a.id) ? b.touchId : a.id;
+                a.touchT = (a.touchId===b.id) ? (a.touchT + DT) : 0;
+                b.touchT = (b.touchId===a.id) ? (b.touchT + DT) : 0;
+              }
+              if(a.level===b.level && a.level<FRUITS.length-1){
+                const relv=Math.hypot(b.vx-a.vx,b.vy-a.vy);
+                const penetration=(min-dist)/Math.max(min,1);
+                const nx=dx/(dist||1), ny=dy/(dist||1);
+                const closing=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
+                const slowBoth = (Math.hypot(a.vx,a.vy)+Math.hypot(b.vx,b.vy)) < 40;
+                if( penetration>0.08 || (dist<min*0.94 && relv<420) || (closing<-120 && dist<min*0.97) || (slowBoth && dist<min*0.995) || ((a.touchId===b.id && a.touchT>0.12) || (b.touchId===a.id && b.touchT>0.12)) ){
+                  const lvl=a.level+1;
+                  const nxp=(a.x+b.x)/2, nyp=(a.y+b.y)/2;
+                  fruits.splice(j,1); fruits.splice(i,1);
+                  fruits.push({ id: uid(), level: lvl, x:nxp, y:nyp, vx:0, vy:-120, touchId:null, touchT:0, overT:0 });
+                  score += FRUITS[lvl].score;
+                  if (score>best){ best=score; localStorage.setItem('suika.best', String(best)); }
+                  return;
+                }
+              }
             }
-          }
-          const nx=dx/(dist||1), ny=dy/(dist||1);
-          const overlap=(min-dist);
-          const ma = massForLevel(a.level), mb = massForLevel(b.level);
-          const totalM = ma+mb || 1;
-          const wa = mb/totalM, wb = ma/totalM; // 무거운 쪽 덜 움직임
-          a.x -= nx*overlap*0.5*wa; a.y -= ny*overlap*0.5*wa;
-          b.x += nx*overlap*0.5*wb; b.y += ny*overlap*0.5*wb;
-          const rel=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
-          if(rel<0){
-            const e = Math.min(restForLevel(a.level), restForLevel(b.level));
-            const j = -(1+e)*rel / (1/ma + 1/mb);
-            const impX = j*nx, impY = j*ny;
-            a.vx -= impX/ma; a.vy -= impY/ma;
-            b.vx += impX/mb; b.vy += impY/mb;
+            const nx=dx/(dist||1), ny=dy/(dist||1);
+            const overlap=(min-dist);
+            const ma = massForLevel(a.level), mb = massForLevel(b.level);
+            const totalM = ma+mb || 1;
+            const wa = mb/totalM, wb = ma/totalM; // 무거운 쪽 덜 움직임
+            a.x -= nx*overlap*0.5*wa; a.y -= ny*overlap*0.5*wa;
+            b.x += nx*overlap*0.5*wb; b.y += ny*overlap*0.5*wb;
+            const rel=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
+            if(rel<0){
+              const e = Math.min(restForLevel(a.level), restForLevel(b.level));
+              const j = -(1+e)*rel / (1/ma + 1/mb);
+              const impX = j*nx, impY = j*ny;
+              a.vx -= impX/ma; a.vy -= impY/ma;
+              b.vx += impX/mb; b.vy += impY/mb;
+            }
           }
         }
       }
