@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>수박게임 — Suika (Vanilla)</title>
+  <title>수박게임 — Suika (Vanilla, Mobile Fix)</title>
   <link rel="manifest" href="manifest.webmanifest" />
   <meta name="theme-color" content="#0ea5e9" />
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -12,31 +12,30 @@
   <style>
     :root { --bg:#f8fafc; --card:#ffffff; --ink:#0f172a; --muted:#64748b; }
     html,body { height:100%; }
-    body { margin:0; background:var(--bg); font-family: system-ui, -apple-system, Segoe UI, Roboto, Noto Sans KR, sans-serif; color:var(--ink); }
+    body { margin:0; background:var(--bg); font-family: system-ui,-apple-system,Segoe UI,Roboto,Noto Sans KR,sans-serif; color:var(--ink); }
     .wrap { min-height:100%; display:flex; flex-direction:column; align-items:center; gap:12px; padding:16px; }
     .card { background:var(--card); box-shadow: 0 10px 24px rgba(0,0,0,0.08); border-radius:16px; padding:12px; }
     .row { display:flex; gap:8px; align-items:center; justify-content:center; }
     .btn { border:0; border-radius:14px; padding:10px 14px; font-weight:600; cursor:pointer; }
     .btn.primary { background:#111827; color:#fff; }
     .btn.ghost { background:#eef2f7; color:#111827; }
-    canvas { display:block; border-radius:12px; }
+    canvas { display:block; border-radius:12px; touch-action:none; -webkit-user-select:none; -webkit-touch-callout:none; }
     .muted { color:var(--muted); font-size:12px; }
     .title { font-weight:800; font-size:20px; margin:8px 0 4px 0; text-align:center; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <div class="title">수박게임 — Suika (Vanilla)</div>
+    <div class="title">수박게임 — Suika (Mobile Fix)</div>
     <div class="card"><canvas id="game" width="480" height="720"></canvas></div>
     <div class="row">
       <button id="btnReset" class="btn primary">새 게임 (R)</button>
       <button id="btnToggle" class="btn ghost">일시정지</button>
     </div>
-    <div class="muted">클릭: 드랍 · ← →: 이동 · R: 리셋</div>
+    <div class="muted">탭/클릭: 드랍 · 드래그/스와이프: 목표 이동 · ← →: 이동 · R: 리셋</div>
   </div>
 
   <script>
-  // ===== 설정 =====
   const W = 480, H = 720;
   const TOP_LIMIT = 120;
   const DT = 1/60;
@@ -61,7 +60,6 @@
   let _id = 0; const uid = ()=> _id++;
   const randInt = (a,b)=> Math.floor(Math.random()*(b-a+1))+a;
 
-  // ===== 상태 =====
   const cvs = document.getElementById('game');
   const ctx = cvs.getContext('2d');
   const dpr = window.devicePixelRatio || 1;
@@ -77,26 +75,37 @@
   let nextLv = randInt(0, SMALL_POOL_MAX);
   const keys = {};
 
-  // ===== 입력 =====
+  function updateFromXY(pageX, pageY){
+    const rect = cvs.getBoundingClientRect();
+    const x = (pageX - rect.left) * (cvs.width/rect.width);
+    const r = FRUITS[holding.level].r;
+    holding.x = clamp(x, r+WALL, W - r - WALL);
+  }
+
   window.addEventListener('keydown', e => {
     keys[e.key] = true;
     if (e.key.toLowerCase() === 'r') { e.preventDefault(); reset(); }
   }, {passive:false});
   window.addEventListener('keyup', e => { keys[e.key] = false; });
 
+  cvs.addEventListener('pointerdown', e => {
+    try{ cvs.setPointerCapture(e.pointerId); }catch(_){}
+    updateFromXY(e.clientX, e.clientY);
+  }, {passive:false});
   cvs.addEventListener('pointermove', e => {
-    const rect = cvs.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * (cvs.width/rect.width);
-    const r = FRUITS[holding.level].r;
-    holding.x = clamp(x, r+WALL, W - r - WALL);
-  });
-  cvs.addEventListener('click', e => {
-    const rect = cvs.getBoundingClientRect();
-    const x = (e.clientX - rect.left) * (cvs.width/rect.width);
-    const r = FRUITS[holding.level].r;
-    holding.x = clamp(x, r+WALL, W - r - WALL);
+    if (e.pressure===0 && e.pointerType==='touch') return;
+    updateFromXY(e.clientX, e.clientY);
+  }, {passive:false});
+  cvs.addEventListener('pointerup', e => {
+    updateFromXY(e.clientX, e.clientY);
     drop();
+    try{ cvs.releasePointerCapture(e.pointerId); }catch(_){}
   });
+
+  function tmove(e){ const t=e.touches[0]; if(!t) return; updateFromXY(t.clientX, t.clientY); e.preventDefault(); }
+  cvs.addEventListener('touchstart', tmove, {passive:false});
+  cvs.addEventListener('touchmove', tmove, {passive:false});
+  cvs.addEventListener('touchend', ()=> drop(), {passive:true});
 
   document.getElementById('btnReset').onclick = reset;
   document.getElementById('btnToggle').onclick = () => { running=!running; document.getElementById('btnToggle').textContent = running?'일시정지':'재개'; };
@@ -123,18 +132,12 @@
     document.getElementById('btnToggle').textContent = '일시정지';
   }
 
-  // ===== 루프 =====
-  function loop(){
-    if (running) step();
-    draw();
-    requestAnimationFrame(loop);
-  }
+  function loop(){ if (running) step(); draw(); requestAnimationFrame(loop); }
   requestAnimationFrame(loop);
 
   function step(){
     if (gameOver) return;
     const G = 1800, REST = 0.35, FRICTION = 0.995;
-    // 이동/경계
     for (const o of fruits){
       o.vy += G*DT; o.x += o.vx*DT; o.y += o.vy*DT;
       o.vx *= FRICTION; o.vy *= FRICTION;
@@ -144,7 +147,6 @@
       if (o.y + r > H - WALL){ o.y = H - WALL - r; o.vy = -Math.abs(o.vy)*REST; if (Math.abs(o.vy) < 20) o.vy = 0; }
       if (o.touchId === undefined){ o.touchId=null; o.touchT=0; } o._touched=false;
     }
-    // 충돌 + 합체
     for (let i=0;i<fruits.length;i++){
       for (let j=i+1;j<fruits.length;j++){
         const a=fruits[i], b=fruits[j];
@@ -173,7 +175,7 @@
               fruits.push({ id: uid(), level: lvl, x:nxp, y:nyp, vx:0, vy:-200, touchId:null, touchT:0 });
               score += FRUITS[lvl].score;
               if (score>best){ best=score; localStorage.setItem('suika.best', String(best)); }
-              return; // 한 쌍만 처리 → 다음 프레임에 연쇄
+              return;
             }
           }
           const nx=dx/(dist||1), ny=dy/(dist||1);
@@ -181,13 +183,12 @@
           a.x-=nx*overlap; a.y-=ny*overlap;
           b.x+=nx*overlap; b.y+=ny*overlap;
           const rel=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;
-          if(rel<0){ const imp=-(1+REST)*rel*0.5; a.vx-=imp*nx; a.vy-=imp*ny; b.vx+=imp*nx; b.vy+=imp*ny; }
+          if(rel<0){ const imp=-(1+0.35)*rel*0.5; a.vx-=imp*nx; a.vy-=imp*ny; b.vx+=imp*nx; b.vy+=imp*ny; }
         }
       }
     }
     for (const o of fruits){ if (!o._touched) { o.touchId=null; o.touchT=0; } delete o._touched; }
 
-    // 게임오버
     let over=false;
     for (const o of fruits){
       const r=FRUITS[o.level].r;
@@ -199,29 +200,25 @@
   }
 
   function draw(){
-    // 배경/통
     ctx.clearRect(0,0,W,H);
     ctx.fillStyle = '#f8fafc'; ctx.fillRect(0,0,W,H);
     ctx.fillStyle = '#e2e8f0'; ctx.fillRect(0,0,WALL,H); ctx.fillRect(W-WALL,0,WALL,H); ctx.fillRect(0,H-WALL,W,WALL);
     ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(WALL, TOP_LIMIT); ctx.lineTo(W-WALL, TOP_LIMIT); ctx.stroke();
-    // 과일
     for (const o of fruits){ const f=FRUITS[o.level]; circleFruit(o.x,o.y,f.r,f.color,f.name); }
-    // 고스트/다음
     if(!gameOver){ const f=FRUITS[holding.level]; circleGhost(holding.x, spawnY(holding.level), f.r, f.color); drawNext(nextLv); }
-    // 점수
-    ctx.fillStyle='#0f172a'; ctx.font='bold 18px system-ui, -apple-system, Segoe UI'; ctx.fillText('점수 '+score, 16, 28);
+    ctx.fillStyle='#0f172a'; ctx.font='bold 18px system-ui,-apple-system,Segoe UI'; ctx.fillText('점수 '+score, 16, 28);
     ctx.fillStyle='#64748b'; ctx.fillText('최고 '+best, 16, 50);
     if (gameOver){
       ctx.fillStyle='rgba(0,0,0,0.55)'; ctx.fillRect(0,0,W,H);
-      ctx.fillStyle='#fff'; ctx.font='bold 36px system-ui, -apple-system, Segoe UI'; ctx.fillText('GAME OVER', W/2-110, H/2-10);
-      ctx.font='16px system-ui, -apple-system, Segoe UI'; ctx.fillText('새 게임: R / 버튼, 드랍: 클릭, 이동: ← →', W/2-170, H/2+20);
+      ctx.fillStyle='#fff'; ctx.font='bold 36px system-ui,-apple-system,Segoe UI'; ctx.fillText('GAME OVER', W/2-110, H/2-10);
+      ctx.font='16px system-ui,-apple-system,Segoe UI'; ctx.fillText('새 게임: R / 버튼, 드랍: 탭, 이동: ← →', W/2-160, H/2+20);
     }
   }
 
   function circleFruit(x,y,r,color,label){
     ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); ctx.fillStyle=color; ctx.fill();
     ctx.lineWidth=3; ctx.strokeStyle='rgba(0,0,0,0.15)'; ctx.stroke();
-    ctx.fillStyle='#0f172a'; ctx.font=Math.max(10, r*0.45)+'px system-ui, -apple-system, Segoe UI';
+    ctx.fillStyle='#0f172a'; ctx.font=Math.max(10, r*0.45)+'px system-ui,-apple-system,Segoe UI';
     ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText(label, x, y);
   }
   function circleGhost(x,y,r,color){
@@ -230,12 +227,11 @@
   }
   function drawNext(lv){
     const f=FRUITS[lv]; const x=W-100, y=34;
-    ctx.fillStyle='#334155'; ctx.font='12px system-ui, -apple-system, Segoe UI';
+    ctx.fillStyle='#334155'; ctx.font='12px system-ui,-apple-system,Segoe UI';
     ctx.fillText('다음 과일', x-24, 16);
     circleFruit(x, y+6, Math.max(10, f.r*0.75), f.color, f.name);
   }
 
-  // PWA SW 등록(상대경로)
   if ('serviceWorker' in navigator){ window.addEventListener('load', ()=> navigator.serviceWorker.register('sw.js').catch(()=>{})); }
   </script>
 </body>
